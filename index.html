@@ -1,0 +1,764 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="CNC 零件报价演示。估算材料、加工、调机和表面处理费用，查看计算步骤与批量价差。">
+  <title>CNC 零件报价引擎</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --sheet: light-dark(#fff, #0c141e);
+      --surface: light-dark(#f1f5f8, #121e2b);
+      --ink: light-dark(#121d2b, #e7edf4);
+      --subtle: light-dark(#526273, #a6b7c9);
+      --line: light-dark(#d7e0ea, #344459);
+      --navy: #0a2540;
+      --sky: #9dd8ff;
+      --accent: light-dark(#185d9d, #80bfff);
+      --alert: light-dark(#a72a50, #ff9cbc);
+      --ok: light-dark(#17623d, #8cd8ab);
+      --material: #438bda;
+      --machining: #ed803e;
+      --setup: #2ba387;
+      --finish: #c99117;
+      --markup: #cc6899;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 1rem; }
+    body { margin: 0; background: var(--sheet); color: var(--ink); font: 16px/1.55 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; }
+    h1, h2, h3, p { margin: 0; }
+    h1, h2, h3 { line-height: 1.2; }
+    h1 { font-size: clamp(2.05rem, 5vw, 3.35rem); }
+    h2 { font-size: clamp(1.45rem, 3.5vw, 2rem); }
+    h3 { font-size: 1rem; }
+    p + p { margin-top: .4rem; }
+    a { color: var(--accent); }
+    button, input, select { font: inherit; }
+    button, input, select, .download { min-height: 44px; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); color: var(--ink); }
+    button, .download { padding: .5rem .85rem; cursor: pointer; }
+    button:hover:not([disabled]), select:hover, .download:hover { border-color: var(--accent); }
+    button[disabled] { opacity: .55; cursor: default; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .wrap { width: min(1240px, 100% - 2 * clamp(16px, 5vw, 64px)); margin: 0 auto; }
+    .band { padding-block: clamp(28px, 4.5vw, 58px); }
+    .alt { background: var(--surface); }
+    .note { color: var(--subtle); font-size: .875rem; }
+    .top, footer { background: var(--navy); color: #fff; }
+    .top { padding-bottom: 0; }
+    .hero, .calc, .batch, .rules { display: grid; align-items: start; gap: clamp(20px, 4vw, 48px); }
+    .hero, .calc { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+    .hero { align-items: end; }
+    .lede { max-width: 38em; margin-top: .75rem; color: #cfe2f3; }
+    .hero-result { border-top: 1px solid #355474; padding-top: .75rem; }
+    .hero-result strong { display: block; font-weight: 400; font-size: 1.65rem; color: var(--sky); }
+    .hero-result span { color: #cfe2f3; font-size: .85rem; }
+    nav { display: flex; gap: 1.35rem; overflow-x: auto; border-top: 1px solid #355474; margin-top: 1.6rem; }
+    nav a { padding: .7rem 0; color: #fff; text-decoration: none; white-space: nowrap; }
+    nav a:hover { text-decoration: underline; text-underline-offset: 4px; }
+    .bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+    select { padding: .35rem .55rem; max-width: 100%; }
+    form .note { margin-block: .6rem .85rem; }
+    #fields { display: grid; gap: .75rem; }
+    fieldset { margin: 0; border: 1px solid var(--line); min-inline-size: 0; border-radius: 10px; padding: .65rem .85rem .85rem; }
+    legend { padding-inline: .35rem; font-weight: 650; }
+    .fields-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); gap: .55rem .85rem; }
+    .field { display: grid; min-width: 0; gap: .25rem; font-size: .875rem; }
+    .field-line { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); }
+    .field-line input { flex: 1; min-width: 0; width: 100%; padding: .45rem .55rem; border: 0; background: transparent; font-variant-numeric: tabular-nums; }
+    .field-line span { flex: none; padding-right: .55rem; color: var(--subtle); white-space: nowrap; }
+    .field[data-edited] .field-line, .field[data-invalid] .field-line { border-color: var(--alert); }
+    .field[data-invalid] input { color: var(--alert); }
+    .results { position: sticky; top: 1rem; display: grid; gap: .9rem; min-width: 0; }
+    .price { border-radius: 12px; background: var(--navy); color: #e3effa; padding: 1.1rem 1.25rem; }
+    .price > output { display: block; margin: .25rem 0; font-size: clamp(2.25rem, 5vw, 4rem); line-height: 1.12; font-weight: 350; color: #fff; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .price strong { color: var(--sky); }
+    .price .note { margin-top: .3rem; color: #cfe2f3; }
+    .segments { display: flex; min-height: 10px; gap: 2px; margin-block: .55rem .35rem; }
+    .segments span { border-radius: 3px; }
+    .scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    caption { text-align: left; margin-bottom: .4rem; font-weight: 650; }
+    th, td { padding: .5rem .55rem; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    th { color: var(--subtle); font-weight: 650; font-size: .83rem; }
+    td { font-size: .875rem; }
+    .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .dot { display: inline-block; width: .65rem; height: .65rem; border-radius: 3px; margin-right: .4rem; }
+    .pass { color: var(--ok); font-weight: 650; }
+    .fail { color: var(--alert); font-weight: 650; }
+    .trace, .batch, .rules { margin-top: 1rem; }
+    .trace { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.5rem; }
+    details { border-bottom: 1px solid var(--line); min-width: 0; }
+    summary { padding: .65rem 0; cursor: pointer; }
+    summary strong { float: right; padding-left: .5rem; font-variant-numeric: tabular-nums; }
+    details p { padding-bottom: .65rem; font-size: .875rem; overflow-wrap: anywhere; }
+    .batch { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .chart { margin: 0; min-width: 0; }
+    canvas { width: 100%; height: 290px; display: block; }
+    .current td { font-weight: 700; background: var(--surface); }
+    .verification { margin-top: .85rem; }
+    .import-box { margin-top: 1.25rem; border: 1px dashed var(--line); border-radius: 10px; background: var(--sheet); padding: 1rem; }
+    .import-box[data-drag] { border-color: var(--accent); }
+    .import-box .bar { margin-block: .5rem; }
+    .import-box input[type=file] { max-width: 100%; border: 0; min-height: auto; }
+    .download { display: inline-flex; align-items: center; text-decoration: none; }
+    .rules { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .rate { max-width: 14rem; margin-bottom: .6rem; }
+    #rate-preview { margin-top: .6rem; }
+    footer { padding: 1rem 0; font-size: .875rem; color: #cfe2f3; }
+    @media (max-width: 820px) {
+      .hero, .calc, .batch, .rules { grid-template-columns: minmax(0, 1fr); }
+      .results { position: static; }
+    }
+    @media (max-width: 540px) {
+      .trace { grid-template-columns: minmax(0, 1fr); }
+      nav { gap: .9rem; }
+      th, td { padding-inline: .35rem; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top band">
+    <div class="wrap">
+      <div class="hero">
+        <div>
+          <h1>CNC 零件报价引擎</h1>
+          <p class="lede">输入订单量、材料和工时，查看单价、费用明细，以及小批试制和批量生产的价差。</p>
+        </div>
+        <div class="hero-result">
+          <strong id="baseline-score">—</strong>
+          <span>公开演示用例基线校验</span>
+        </div>
+      </div>
+      <nav aria-label="页面分区">
+        <a href="#calc">报价计算</a>
+        <a href="#chain">计算链</a>
+        <a href="#batch">批量情景</a>
+        <a href="#verify">对账评测</a>
+        <a href="#rules">演示规则</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section id="calc" class="band" aria-label="报价计算">
+      <div class="wrap calc">
+        <form id="quote-form" novalidate>
+          <div class="bar">
+            <label for="example">载入用例</label>
+            <select id="example"></select>
+            <button id="undo" type="button" disabled>撤销</button>
+            <button id="reset" type="button">恢复用例</button>
+          </div>
+          <p class="note">演示使用虚构数据。粉色边框标出你改动过的字段。</p>
+          <div id="fields"></div>
+        </form>
+        <aside class="results" aria-label="报价结果">
+          <div class="price">
+            <div>未税出厂单价 · <span id="case-name"></span></div>
+            <output id="unit-price">—</output>
+            <div>整单金额 <strong id="order-total">—</strong></div>
+            <p class="note" id="quote-error" role="status"></p>
+          </div>
+          <div>
+            <h3>单价构成</h3>
+            <div class="segments" id="segments" aria-hidden="true"></div>
+            <div class="scroll">
+              <table aria-label="单价构成">
+                <thead><tr><th scope="col">费用</th><th scope="col" class="num">金额（每件）</th><th scope="col" class="num">占比</th></tr></thead>
+                <tbody id="breakdown"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="bar"><button id="copy" type="button">复制报价明细</button><span id="copy-status" class="note" role="status"></span></div>
+        </aside>
+      </div>
+    </section>
+
+    <section id="chain" class="band alt">
+      <div class="wrap">
+        <h2>计算链</h2>
+        <p class="note">展开一项即可查看公式和代入值。单件费用先四舍五入至分，再计算合计。</p>
+        <div class="trace" id="trace"></div>
+      </div>
+    </section>
+
+    <section id="batch" class="band">
+      <div class="wrap">
+        <h2>批量情景</h2>
+        <p class="note" id="batch-note">对比不同订单量下，每件分摊的调机费和报价。</p>
+        <div class="batch">
+          <figure class="chart">
+            <canvas id="batch-chart" role="img" aria-label="出厂单价随批量变化折线图，具体数据见相邻表格"></canvas>
+          </figure>
+          <div class="scroll">
+            <table aria-label="不同批量的报价">
+              <thead><tr><th scope="col" class="num">数量（件）</th><th scope="col" class="num">调机分摊</th><th scope="col" class="num">出厂单价</th><th scope="col" class="num">较当前</th></tr></thead>
+              <tbody id="batch-rows"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="verify" class="band alt">
+      <div class="wrap">
+        <h2>对账评测</h2>
+        <p class="note">基线按 12% 成本加成逐项比较固定预期值。每组检查 8 个金额字段，精确到分。</p>
+        <div class="scroll verification">
+          <table aria-label="演示用例验证结果">
+            <thead><tr><th scope="col">用例</th><th scope="col" class="num">通过字段</th><th scope="col" class="num">预期单价</th><th scope="col" class="num">计算单价</th><th scope="col">操作</th></tr></thead>
+            <tbody id="test-rows"></tbody>
+          </table>
+        </div>
+        <div class="import-box" id="import-box">
+          <h3>用 CSV 对账</h3>
+          <p class="note">下载模板查看字段格式。你可以选择或拖入自己的 CSV，文件在当前浏览器内处理。</p>
+          <div class="bar">
+            <button id="download-csv" class="download" type="button">下载示例 CSV</button>
+            <label for="file">选择文件</label>
+            <input type="file" id="file" accept=".csv,text/csv">
+          </div>
+          <p id="import-status" class="note" role="status"></p>
+          <div class="scroll" id="import-result"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="rules" class="band">
+      <div class="wrap">
+        <h2>演示规则</h2>
+        <div class="rules">
+          <div>
+            <label class="field rate" for="markup-rate">
+              <span>成本加成率</span>
+              <span class="field-line"><input id="markup-rate" inputmode="decimal" autocomplete="off" value="12"><span>%</span></span>
+            </label>
+            <div class="bar">
+              <button id="try-rate" type="button">试算 18%</button>
+              <button id="reset-rate" type="button">恢复 12%</button>
+            </div>
+            <p id="rate-preview" class="note"></p>
+          </div>
+          <p class="note">加成按材料、设备、调机和表面处理的单件费用合计计算。调机费按同一订单的件数分摊。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer><div class="wrap">CNC 零件报价引擎 · 公开演示版 · 金额为人民币</div></footer>
+
+  <script id="engine">
+    const QuoteDemo = (() => {
+      const fields = [
+        { key: 'quantity',        name: '订单数量',     unit: '件',    digits: 0, group: '订单' },
+        { key: 'weight',          name: '单件毛坯重量', unit: 'kg',    digits: 3, group: '材料' },
+        { key: 'materialRate',    name: '材料单价',     unit: '元/kg', digits: 2, group: '材料' },
+        { key: 'machiningMinutes', name: '单件加工时间', unit: 'min',   digits: 2, group: '加工与调机' },
+        { key: 'machineRate',     name: '设备费率',     unit: '元/h',  digits: 2, group: '加工与调机' },
+        { key: 'setupBatch',       name: '整单调机费',   unit: '元',    digits: 2, group: '加工与调机' },
+        { key: 'surfaceArea',      name: '单件处理面积', unit: 'dm²',   digits: 3, group: '表面处理' },
+        { key: 'finishRate',       name: '处理单价',     unit: '元/dm²',digits: 2, group: '表面处理' },
+      ];
+      const outputs = [
+        { key: 'material',   name: '材料费',     color: '--material' },
+        { key: 'machining',  name: '设备加工费', color: '--machining' },
+        { key: 'setup',      name: '调机分摊',   color: '--setup' },
+        { key: 'finish',     name: '表面处理费', color: '--finish' },
+        { key: 'subtotal',   name: '单件成本' },
+        { key: 'markup',     name: '成本加成',   color: '--markup' },
+        { key: 'unitPrice',  name: '出厂单价' },
+        { key: 'orderTotal', name: '整单金额' },
+      ];
+      const defaults = {
+        quantity: '80', weight: '0.750', materialRate: '72.00', machiningMinutes: '24.00',
+        machineRate: '150.00', setupBatch: '960.00', surfaceArea: '2.600', finishRate: '3.50',
+      };
+      const defaultRate = '12';
+      // Expected amounts are fixed test fixtures in cents, independently calculated with decimal arithmetic.
+      const cases = [
+        { id: 'D01', name: '铝合金支架', input: {}, expected: [5400, 6000, 1200, 910, 13510, 1621, 15131, 1210480] },
+        { id: 'D02', name: '小批试制', input: { quantity: '12' }, expected: [5400, 6000, 8000, 910, 20310, 2437, 22747, 272964] },
+        { id: 'D03', name: '批量生产', input: { quantity: '1200' }, expected: [5400, 6000, 80, 910, 12390, 1487, 13877, 16652400] },
+        { id: 'D04', name: '高单价材料', input: { quantity: '36', weight: '1.125', materialRate: '184.20', setupBatch: '450.00' }, expected: [20723, 6000, 1250, 910, 28883, 3466, 32349, 1164564] },
+        { id: 'D05', name: '零表处费用', input: { surfaceArea: '0', finishRate: '0' }, expected: [5400, 6000, 1200, 0, 12600, 1512, 14112, 1128960] },
+        { id: 'D06', name: '高工时与高调机费', input: { quantity: '24', machiningMinutes: '38.50', machineRate: '198.00', setupBatch: '2100.00' }, expected: [5400, 12705, 8750, 910, 27765, 3332, 31097, 746328] },
+        { id: 'D07', name: '分位舍入边界', input: { quantity: '3', weight: '0.125', materialRate: '27.24', machiningMinutes: '0.50', machineRate: '60.60', setupBatch: '2.51', surfaceArea: '0.333', finishRate: '1.23' }, expected: [341, 51, 84, 41, 517, 62, 579, 1737] },
+        { id: 'D08', name: '零费用边界', input: { quantity: '1', weight: '0', machiningMinutes: '0', setupBatch: '0', surfaceArea: '0' }, expected: [0, 0, 0, 0, 0, 0, 0, 0] },
+      ].map(example => ({
+        ...example,
+        input: { ...defaults, ...example.input },
+        expected: Object.fromEntries(outputs.map((field, index) => [field.key, BigInt(example.expected[index])])),
+      }));
+
+      function parseScaled(raw, digits, wholeDigits = 9) {
+        const value = String(raw ?? '').trim();
+        const parts = /^(\d*)(?:\.(\d*))?$/.exec(value);
+        if (!parts) return null;
+        const [, whole, decimal] = parts;
+        if (whole.length > wholeDigits || (!whole && !decimal)) return null;
+        if (decimal !== undefined && (digits === 0 || decimal.length > digits)) return null;
+        return BigInt((whole || '0') + (decimal || '').padEnd(digits, '0'));
+      }
+
+      function roundDivision(value, divisor) {
+        return (value + divisor / 2n) / divisor;
+      }
+
+      function compute(input, rawRate = defaultRate) {
+        const values = {};
+        const errors = {};
+        for (const field of fields) {
+          const value = parseScaled(input[field.key], field.digits);
+          if (field.key === 'quantity' && (value === null || value === 0n)) {
+            errors.quantity = '订单数量请输入大于 0 的整数（最多 9 位）。';
+          } else if (value === null) {
+            errors[field.key] = `${field.name}请输入非负数，整数部分最多 9 位，小数最多 ${field.digits} 位。`;
+          }
+          values[field.key] = value;
+        }
+        const rate = parseScaled(rawRate, 2);
+        if (rate === null) errors.rate = '成本加成率请输入非负百分比，最多保留两位小数。';
+        if (Object.keys(errors).length) return { errors };
+
+        const material = roundDivision(values.weight * values.materialRate, 1000n);
+        const machining = roundDivision(values.machiningMinutes * values.machineRate, 6000n);
+        const setup = roundDivision(values.setupBatch, values.quantity);
+        const finish = roundDivision(values.surfaceArea * values.finishRate, 1000n);
+        const subtotal = material + machining + setup + finish;
+        const markup = roundDivision(subtotal * rate, 10000n);
+        const unitPrice = subtotal + markup;
+        const orderTotal = unitPrice * values.quantity;
+
+        return { values, rate, amounts: { material, machining, setup, finish, subtotal, markup, unitPrice, orderTotal } };
+      }
+
+      function compare(input, expected, rate = defaultRate) {
+        const result = compute(input, rate);
+        const differences = outputs.filter(field => result.amounts?.[field.key] !== expected[field.key]);
+        return { result, differences, passed: outputs.length - differences.length };
+      }
+
+      const integerFormat = new Intl.NumberFormat('zh-CN');
+      function formatCents(amount, grouping = true) {
+        const whole = amount / 100n;
+        const fraction = String(amount % 100n).padStart(2, '0');
+        return `${grouping ? integerFormat.format(whole) : whole}.${fraction}`;
+      }
+
+      function parseCsv(raw) {
+        // Parse a whole file so quoted names can contain commas, line breaks or escaped double quotes.
+        const rows = [];
+        let row = [];
+        let cell = '';
+        let quoted = false;
+        let closed = false;
+        const text = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+        for (let index = 0; index < text.length; index++) {
+          const char = text[index];
+          if (quoted) {
+            if (char === '"' && text[index + 1] === '"') {
+              cell += '"';
+              index++;
+            } else if (char === '"') {
+              quoted = false;
+              closed = true;
+            } else {
+              cell += char;
+            }
+          } else if (char === ',' || char === '\n') {
+            row.push(cell);
+            cell = '';
+            closed = false;
+            if (char === '\n') {
+              if (row.some(value => value.trim())) rows.push(row);
+              row = [];
+            }
+          } else if (char === '"' && cell === '' && !closed) {
+            quoted = true;
+          } else if (closed || char === '"') {
+            throw new Error('CSV 引号格式不正确。');
+          } else {
+            cell += char;
+          }
+        }
+        if (quoted) throw new Error('CSV 中有未闭合的引号。');
+        row.push(cell);
+        if (row.some(value => value.trim())) rows.push(row);
+        return rows;
+      }
+
+      const csvFields = ['name', ...fields.map(field => field.key), ...outputs.map(field => field.key)];
+      function exportExamples() {
+        const lines = cases.map(example => [
+          `"${example.name.replaceAll('"', '""')}"`,
+          ...fields.map(field => example.input[field.key]),
+          ...outputs.map(field => formatCents(example.expected[field.key], false)),
+        ].join(','));
+        return '\uFEFF' + [csvFields.join(','), ...lines].join('\r\n') + '\r\n';
+      }
+
+      function importExamples(text) {
+        const [header, ...rows] = parseCsv(text);
+        if (!header || !rows.length) throw new Error('CSV 只有表头或内容为空。');
+        const names = header.map(value => value.trim());
+        if (new Set(names).size !== names.length || csvFields.some(name => !names.includes(name))) {
+          throw new Error('表头不完整或有重复列。请从页面下载示例 CSV 核对字段。');
+        }
+        const positions = new Map(names.map((name, index) => [name, index]));
+        return rows.map((row, index) => {
+          const valueFor = key => (row[positions.get(key)] ?? '').trim();
+          const name = valueFor('name') || `CSV 第 ${index + 1} 条`;
+          const input = Object.fromEntries(fields.map(field => [field.key, valueFor(field.key)]));
+          const expected = Object.fromEntries(outputs.map(field => [field.key, parseScaled(valueFor(field.key), 2, 40)]));
+          return { name, input, expected };
+        });
+      }
+
+      return { fields, outputs, cases, defaultRate, parseScaled, compute, compare, formatCents, parseCsv, exportExamples, importExamples, integerFormat };
+    })();
+  </script>
+  <script id="interface">
+    (() => {
+      const E = QuoteDemo;
+      const $ = id => document.getElementById(id);
+      const money = value => value == null ? '—' : `¥${E.formatCents(value)}`;
+      const number = value => E.integerFormat.format(value);
+      const escapeText = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+      const stats = E.outputs.filter(field => field.color);
+      const exampleMenu = $('example');
+      const traceRows = new Map();
+      const history = [];
+      let state = useExample(E.cases[0]);
+      let snapshot = null;
+      let batchRows = [];
+      let imports = [];
+      let importVersion = 0;
+
+      function useExample(example, rate = E.defaultRate) {
+        return { id: example.id ?? '', name: example.name, original: example.input, input: example.input, rate };
+      }
+
+      function remember(previous) {
+        if (previous === state) return;
+        history.push(previous);
+        if (history.length > 40) history.shift();
+        $('undo').disabled = false;
+      }
+
+      function applyState(next) {
+        const previous = state;
+        state = next;
+        remember(previous);
+        syncFields();
+        render();
+      }
+
+      function syncFields() {
+        exampleMenu.value = state.id;
+        for (const field of E.fields) $(`field-${field.key}`).value = state.input[field.key];
+        $('markup-rate').value = state.rate;
+      }
+
+      function renderFormState(result) {
+        const errors = result.errors ?? {};
+        for (const field of E.fields) {
+          const input = $(`field-${field.key}`);
+          input.closest('label').toggleAttribute('data-edited', state.input[field.key] !== state.original[field.key]);
+          input.closest('label').toggleAttribute('data-invalid', Boolean(errors[field.key]));
+          input.setAttribute('aria-invalid', Boolean(errors[field.key]));
+        }
+        $('markup-rate').setAttribute('aria-invalid', Boolean(errors.rate));
+        $('markup-rate').closest('label').toggleAttribute('data-invalid', Boolean(errors.rate));
+        $('quote-error').textContent = Object.values(errors).join(' ');
+      }
+
+      function renderPrice(result) {
+        const amounts = result.amounts ?? {};
+        $('case-name').textContent = state.name;
+        $('unit-price').textContent = money(amounts.unitPrice);
+        $('order-total').textContent = money(amounts.orderTotal);
+        $('copy').disabled = !result.amounts;
+        $('segments').innerHTML = stats.filter(field => amounts[field.key] > 0n).map(field => {
+          const portion = Number(amounts[field.key]) / Number(amounts.unitPrice);
+          return `<span style="background:var(${field.color});flex:${portion}"></span>`;
+        }).join('');
+        $('breakdown').innerHTML = stats.map(field => {
+          const share = amounts.unitPrice > 0n ? `${(Number(amounts[field.key]) / Number(amounts.unitPrice) * 100).toFixed(1)}%` : '—';
+          return `<tr><td><span class="dot" style="background:var(${field.color})"></span>${field.name}</td><td class="num">${money(amounts[field.key])}</td><td class="num">${share}</td></tr>`;
+        }).join('');
+      }
+
+      function renderTrace(result) {
+        const amount = result.amounts;
+        const input = Object.fromEntries(E.fields.map(field => [field.key, state.input[field.key].trim()]));
+        const terms = amount ? {
+          material: `${input.weight} kg × ${input.materialRate} 元/kg`,
+          machining: `${input.machiningMinutes} min ÷ 60 × ${input.machineRate} 元/h`,
+          setup: `${input.setupBatch} 元 ÷ ${input.quantity} 件`,
+          finish: `${input.surfaceArea} dm² × ${input.finishRate} 元/dm²`,
+          subtotal: [amount.material, amount.machining, amount.setup, amount.finish].map(money).join(' + '),
+          markup: `${money(amount.subtotal)} × ${state.rate.trim()}%`,
+          unitPrice: `${money(amount.subtotal)} + ${money(amount.markup)}`,
+          orderTotal: `${money(amount.unitPrice)} × ${input.quantity} 件`,
+        } : {};
+        for (const [key, row] of traceRows) {
+          row.result.textContent = money(amount?.[key]);
+          row.operation.textContent = amount ? `${terms[key]} = ${money(amount[key])}` : '补全有效输入后查看代入值。';
+        }
+      }
+
+      function renderBatch(result) {
+        if (!result.amounts) {
+          batchRows = [];
+          $('batch-note').textContent = '补全有效输入后即可比较批量。';
+          $('batch-rows').replaceChildren();
+          drawChart();
+          return;
+        }
+        const current = Number(result.values.quantity);
+        const volume = [...new Set([10, 20, 50, 100, 250, 500, 1000, 2000, current])].sort((a, b) => a - b);
+        batchRows = volume.map(quantity => {
+          const { amounts } = E.compute({ ...state.input, quantity: String(quantity) }, state.rate);
+          return { quantity, setup: amounts.setup, unitPrice: amounts.unitPrice, active: quantity === current };
+        });
+        $('batch-note').textContent = '仅调整订单数量，其余输入和加成率沿用当前设置。';
+        $('batch-rows').innerHTML = batchRows.map(row => {
+          const base = Number(result.amounts.unitPrice);
+          let change = '—';
+          if (row.active) change = '当前';
+          else if (base) change = `${(100 * Number(row.unitPrice - result.amounts.unitPrice) / base).toFixed(1)}%`;
+          return `<tr${row.active ? ' class="current"' : ''}><td class="num">${number(row.quantity)}</td><td class="num">${money(row.setup)}</td><td class="num">${money(row.unitPrice)}</td><td class="num">${change}</td></tr>`;
+        }).join('');
+        drawChart();
+      }
+
+      function drawChart() {
+        const canvas = $('batch-chart');
+        const width = canvas.clientWidth;
+        const height = canvas.clientHeight;
+        if (!width || !height) return;
+        const scale = window.devicePixelRatio || 1;
+        canvas.width = Math.round(width * scale);
+        canvas.height = Math.round(height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.scale(scale, scale);
+        const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        const guide = dark ? '#344459' : '#d7e0ea';
+        const text = dark ? '#a6b7c9' : '#526273';
+        const line = dark ? '#80bfff' : '#185d9d';
+        ctx.font = '12px system-ui, sans-serif';
+        ctx.fillStyle = text;
+        if (!batchRows.length) {
+          ctx.fillText('等待有效报价输入', 10, 24);
+          return;
+        }
+        const left = 64;
+        const right = width - 22;
+        const top = 28;
+        const bottom = height - 45;
+        const first = Math.log10(batchRows[0].quantity);
+        const last = Math.log10(batchRows.at(-1).quantity);
+        const ceiling = Math.max(100, ...batchRows.map(row => Number(row.unitPrice))) * 1.1;
+        const x = quantity => left + (right - left) * (Math.log10(quantity) - first) / (last - first);
+        const y = cents => bottom - (bottom - top) * Number(cents) / ceiling;
+        const axisFormat = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 });
+        ctx.textAlign = 'right';
+        for (let step = 0; step <= 4; step++) {
+          const cents = ceiling * step / 4;
+          const vertical = y(cents);
+          ctx.strokeStyle = guide;
+          ctx.beginPath();
+          ctx.moveTo(left, vertical);
+          ctx.lineTo(right, vertical);
+          ctx.stroke();
+          ctx.fillText(axisFormat.format(cents / 100), left - 7, vertical + 4);
+        }
+        ctx.textAlign = 'left';
+        ctx.fillText('单价（元）', left, 15);
+        ctx.textAlign = 'center';
+        const labels = width < 480 ? [batchRows[0], batchRows.at(-1)] : [batchRows[0], batchRows[Math.floor(batchRows.length / 2)], batchRows.at(-1)];
+        for (const row of labels) ctx.fillText(axisFormat.format(row.quantity), x(row.quantity), bottom + 19);
+        ctx.fillText('订单数量（件，对数刻度）', (left + right) / 2, height - 4);
+        ctx.strokeStyle = line;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        batchRows.forEach((row, index) => {
+          if (index === 0) ctx.moveTo(x(row.quantity), y(row.unitPrice));
+          else ctx.lineTo(x(row.quantity), y(row.unitPrice));
+        });
+        ctx.stroke();
+        for (const row of batchRows) {
+          ctx.fillStyle = row.active ? (dark ? '#ff9cbc' : '#a72a50') : line;
+          ctx.beginPath();
+          ctx.arc(x(row.quantity), y(row.unitPrice), row.active ? 5 : 3, 0, 2 * Math.PI);
+          ctx.fill();
+        }
+      }
+
+      function verificationRows() {
+        let passed = 0;
+        $('test-rows').innerHTML = E.cases.map(example => {
+          const comparison = E.compare(example.input, example.expected);
+          passed += comparison.passed;
+          return `<tr><td>${example.id} ${escapeText(example.name)}</td><td class="num ${comparison.differences.length ? 'fail' : 'pass'}">${comparison.passed}/${E.outputs.length}</td><td class="num">${money(example.expected.unitPrice)}</td><td class="num">${money(comparison.result.amounts?.unitPrice)}</td><td><button type="button" data-example="${example.id}">载入</button></td></tr>`;
+        }).join('');
+        $('baseline-score').textContent = `${passed}/${E.cases.length * E.outputs.length}`;
+      }
+
+      function renderRate() {
+        const rate = E.parseScaled(state.rate, 2);
+        if (rate === null) {
+          $('rate-preview').textContent = '请输入有效的加成率后重跑回归。';
+          return;
+        }
+        if (rate === E.parseScaled(E.defaultRate, 2)) {
+          $('rate-preview').textContent = '当前采用 12% 演示基线。';
+          return;
+        }
+        const changed = E.cases.filter(example => E.compare(example.input, example.expected, state.rate).differences.length);
+        $('rate-preview').textContent = `和 12% 基线相比，${changed.length}/${E.cases.length} 组用例的金额发生变化。`;
+      }
+
+      function render() {
+        const result = E.compute(state.input, state.rate);
+        renderFormState(result);
+        renderPrice(result);
+        renderTrace(result);
+        renderBatch(result);
+        renderRate();
+      }
+
+      function load(example) {
+        applyState(useExample(example, state.rate));
+      }
+
+      function capture(event) {
+        if (event.target.matches('[data-key], #markup-rate')) snapshot = state;
+      }
+
+      function finishEdit(event) {
+        if (!snapshot || !event.target.matches('[data-key], #markup-rate')) return;
+        remember(snapshot);
+        snapshot = null;
+      }
+
+      const groups = [...new Set(E.fields.map(field => field.group))];
+      $('fields').innerHTML = groups.map(group => {
+        const inputs = E.fields.filter(field => field.group === group).map(field => `<label class="field" for="field-${field.key}"><span>${field.name}</span><span class="field-line"><input id="field-${field.key}" data-key="${field.key}" inputmode="${field.digits ? 'decimal' : 'numeric'}" autocomplete="off"><span>${field.unit}</span></span></label>`);
+        return `<fieldset><legend>${group}</legend><div class="fields-row">${inputs.join('')}</div></fieldset>`;
+      }).join('');
+      $('trace').innerHTML = E.outputs.map(field => `<details><summary>${field.name}<strong id="amount-${field.key}"></strong></summary><p id="formula-${field.key}"></p></details>`).join('');
+      for (const field of E.outputs) traceRows.set(field.key, { result: $(`amount-${field.key}`), operation: $(`formula-${field.key}`) });
+      exampleMenu.innerHTML = '<option value="" hidden>从 CSV 载入</option>' + E.cases.map(example => `<option value="${example.id}">${example.id} ${escapeText(example.name)}</option>`).join('');
+      exampleMenu.addEventListener('change', () => {
+        const example = E.cases.find(item => item.id === exampleMenu.value);
+        if (example) load(example);
+      });
+      document.addEventListener('focusin', capture);
+      document.addEventListener('focusout', finishEdit);
+      $('quote-form').addEventListener('submit', event => event.preventDefault());
+      $('fields').addEventListener('input', event => {
+        const key = event.target.dataset.key;
+        if (!key) return;
+        state = { ...state, input: { ...state.input, [key]: event.target.value } };
+        render();
+      });
+      $('reset').addEventListener('click', () => applyState({ ...state, input: state.original }));
+      $('undo').addEventListener('click', () => {
+        const previous = history.pop();
+        if (!previous) return;
+        state = previous;
+        $('undo').disabled = history.length === 0;
+        syncFields();
+        render();
+      });
+      $('markup-rate').addEventListener('input', event => {
+        state = { ...state, rate: event.target.value };
+        render();
+      });
+      $('try-rate').addEventListener('click', () => applyState({ ...state, rate: '18' }));
+      $('reset-rate').addEventListener('click', () => applyState({ ...state, rate: E.defaultRate }));
+      $('test-rows').addEventListener('click', event => {
+        const example = E.cases.find(item => item.id === event.target.dataset.example);
+        if (!example) return;
+        load(example);
+        $('calc').scrollIntoView();
+      });
+      $('copy').addEventListener('click', async () => {
+        const { amounts, values } = E.compute(state.input, state.rate);
+        if (!amounts) return;
+        const message = [
+          `${state.name} · ${number(values.quantity)} 件 · 未税出厂价`,
+          ...E.outputs.map(field => `${field.name} ${money(amounts[field.key])}`),
+          'CNC 零件报价引擎 · 公开演示版',
+        ].join('\n');
+        try {
+          await navigator.clipboard.writeText(message);
+          $('copy-status').textContent = '已复制报价明细';
+        } catch {
+          $('copy-status').textContent = '浏览器未允许复制。';
+        }
+      });
+
+      async function readCsv(file) {
+        const version = ++importVersion;
+        $('import-status').textContent = '正在读取 CSV…';
+        $('import-result').replaceChildren();
+        try {
+          const records = E.importExamples(await file.text());
+          if (version !== importVersion) return;
+          imports = records.map(record => ({ ...record, check: E.compare(record.input, record.expected) }));
+          const passed = imports.reduce((total, record) => total + record.check.passed, 0);
+          $('import-status').textContent = `已读取 ${imports.length} 条记录，${passed}/${imports.length * E.outputs.length} 个金额字段与表中数值一致。`;
+          const rows = imports.map((record, index) => {
+            const { check } = record;
+            const status = check.result.errors ? Object.values(check.result.errors).join(' ') : check.differences.map(field => field.name).join('、');
+            return `<tr><td>${escapeText(record.name)}</td><td class="num ${check.differences.length ? 'fail' : 'pass'}">${check.passed}/${E.outputs.length}</td><td>${escapeText(status || '一致')}</td><td>${check.result.amounts ? `<button data-import="${index}" type="button">载入</button>` : '—'}</td></tr>`;
+          });
+          $('import-result').innerHTML = `<table aria-label="CSV 对账结果"><thead><tr><th scope="col">用例</th><th scope="col" class="num">一致</th><th scope="col">对账状态</th><th scope="col">操作</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+        } catch (error) {
+          if (version !== importVersion) return;
+          imports = [];
+          $('import-status').textContent = `读取失败。${error.message}`;
+        }
+      }
+
+      $('download-csv').addEventListener('click', () => {
+        const url = URL.createObjectURL(new Blob([E.exportExamples()], { type: 'text/csv;charset=utf-8' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'quote-engine-examples.csv';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      });
+      $('file').addEventListener('change', event => {
+        const file = event.target.files[0];
+        if (file) readCsv(file);
+        event.target.value = '';
+      });
+      const drop = $('import-box');
+      drop.addEventListener('dragover', event => { event.preventDefault(); drop.setAttribute('data-drag', ''); });
+      drop.addEventListener('dragleave', () => drop.removeAttribute('data-drag'));
+      drop.addEventListener('drop', event => {
+        event.preventDefault();
+        drop.removeAttribute('data-drag');
+        const file = event.dataTransfer.files[0];
+        if (file) readCsv(file);
+      });
+      $('import-result').addEventListener('click', event => {
+        const record = imports[event.target.dataset.import];
+        if (!record?.check.result.amounts) return;
+        applyState(useExample(record));
+        $('calc').scrollIntoView();
+      });
+
+      new ResizeObserver(drawChart).observe($('batch-chart'));
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawChart);
+      syncFields();
+      verificationRows();
+      render();
+    })();
+  </script>
+</body>
+</html>

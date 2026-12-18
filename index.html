@@ -115,6 +115,7 @@
       nav { gap: .9rem; }
       th, td { padding-inline: .35rem; }
     }
+    #draft{background:#eff5fa;color:#153250;border-bottom:1px solid #cae0f3}#draft .flowgrid{display:grid;grid-template-columns:1.45fr 1fr;gap:24px;margin:16px 0}#draft .bill{background:white;padding:22px;border-radius:16px;line-height:1.8}#draft .bill h2{font-size:36px;color:#075999}#draft form{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}#draft input{flex:1;min-width:140px}#draft details{padding:14px 0;border-top:1px solid #cee0ef}#draft summary{cursor:pointer;font-weight:600}#draft p,#draft li{line-height:1.8;overflow-wrap:anywhere}#draft .bar{display:flex;flex-wrap:wrap;gap:8px}#draft a{color:#124e8b}#draft [role=status]{color:#9f4205} @media(max-width:770px){#draft .flowgrid{grid-template-columns:100%}}
   </style>
 </head>
 <body>
@@ -131,7 +132,7 @@
         </div>
       </div>
       <nav aria-label="页面分区">
-        <a href="#calc">报价计算</a>
+        <a href="#draft">询价单试算</a><a href="#calc">报价计算</a>
         <a href="#chain">计算链</a>
         <a href="#batch">批量情景</a>
         <a href="#verify">对账评测</a>
@@ -141,6 +142,7 @@
   </header>
 
   <main>
+    <section id="draft" class="band"></section>
     <section id="calc" class="band" aria-label="报价计算">
       <div class="wrap calc">
         <form id="quote-form" novalidate>
@@ -204,7 +206,7 @@
     <section id="verify" class="band alt">
       <div class="wrap">
         <h2>对账评测</h2>
-        <p class="note">基线按 12% 成本加成逐项比较固定预期值。每组检查 8 个金额字段，精确到分。</p>
+        <p class="note">此处使用独立示范规则，共 8 组 64 项。客户模板 13 组 429 项仅披露历史汇总，不能代表实际成交或工时预测。基线按 12% 成本加成逐项比较固定预期值。每组检查 8 个金额字段，精确到分。</p>
         <div class="scroll verification">
           <table aria-label="演示用例验证结果">
             <thead><tr><th scope="col">用例</th><th scope="col" class="num">通过字段</th><th scope="col" class="num">预期单价</th><th scope="col" class="num">计算单价</th><th scope="col">操作</th></tr></thead>
@@ -629,6 +631,7 @@
         renderRate();
       }
 
+      window.copyDraft=(id,input)=>{applyState(useExample({id:'',name:id+' · 已复制的独立试算',input:{...input}},'12'));$('calc').scrollIntoView()}
       function load(example) {
         applyState(useExample(example, state.rate));
       }
@@ -650,7 +653,7 @@
       }).join('');
       $('trace').innerHTML = E.outputs.map(field => `<details><summary>${field.name}<strong id="amount-${field.key}"></strong></summary><p id="formula-${field.key}"></p></details>`).join('');
       for (const field of E.outputs) traceRows.set(field.key, { result: $(`amount-${field.key}`), operation: $(`formula-${field.key}`) });
-      exampleMenu.innerHTML = '<option value="" hidden>从 CSV 载入</option>' + E.cases.map(example => `<option value="${example.id}">${example.id} ${escapeText(example.name)}</option>`).join('');
+      exampleMenu.innerHTML = '<option value="" hidden>外部试算副本</option>' + E.cases.map(example => `<option value="${example.id}">${example.id} ${escapeText(example.name)}</option>`).join('');
       exampleMenu.addEventListener('change', () => {
         const example = E.cases.find(item => item.id === exampleMenu.value);
         if (example) load(example);
@@ -760,5 +763,5 @@
       render();
     })();
   </script>
-</body>
+<script src="orders.js"></script><script src="flow.js"></script><script src="workflow.js"></script></body>
 </html>
